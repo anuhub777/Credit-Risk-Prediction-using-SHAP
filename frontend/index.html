@@ -4,14 +4,14 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Credence | Loan risk assessment</title>
 <meta name="description" content="Explore credit risk using sample loan profiles and a calibrated machine learning model.">
-<link rel="icon" href="bank.svg"><link rel="stylesheet" href="style.css">
-<script defer src="script.js"></script>
+<link rel="icon" href="bank.svg"><link rel="stylesheet" href="style.css?v=fd629b78ea9f">
+<script defer src="script.js?v=749c133e5f37"></script>
 </head>
 <body>
 <header><div class="wrap bar">
 <a class="brand" href="./"><img src="bank.svg" alt="" width="37" height="37">Credence</a>
 <nav aria-label="Resources"><button data-open="guide">How it works</button><button data-open="faq">FAQs</button></nav>
-<button class="sample" data-open="samples"><svg viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>Sample profiles</button>
+<button class="sample" data-open="samples"><svg width="19" height="19" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>Sample profiles</button>
 </div></header>
 <main>
 <div class="hero"><div class="wrap welcome">
@@ -49,7 +49,7 @@
 </div><div id="review"></div>
 </fieldset>
 <p id="error" role="alert"></p>
-<div class="actions"><button type="button" id="reset"><svg viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 2 7"/></svg>Reset</button>
+<div class="actions"><button type="button" id="reset"><svg width="19" height="19" viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 2 7"/></svg>Reset</button>
 <button type="button" id="back" hidden>Back</button>
 <button class="primary" id="next">Continue</button></div>
 </form>
@@ -64,7 +64,7 @@
 <aside>
 <div class="panel summary">
 <div class="amount"><div>Loan amount</div><strong id="total"></strong>
-<svg viewBox="0 0 140 110" aria-hidden="true"><path d="M10 38 70 6l60 32v6H10zM16 48h108M16 92h108M10 97h120v5H10z"/><circle cx="70" cy="27" r="7"/><path d="M23 51h10v37H23zM51 51h10v37H51zM79 51h10v37H79zM107 51h10v37h-10z"/></svg></div>
+<svg width="140" height="110" viewBox="0 0 140 110" aria-hidden="true"><path d="M10 38 70 6l60 32v6H10zM16 48h108M16 92h108M10 97h120v5H10z"/><circle cx="70" cy="27" r="7"/><path d="M23 51h10v37H23zM51 51h10v37H51zM79 51h10v37H79zM107 51h10v37h-10z"/></svg></div>
 <div class="details"><h2>Loan summary</h2>
 <dl><dt>Annual income</dt><dd id="income"></dd><dt>Interest rate</dt><dd id="rate"></dd><dt>Loan purpose</dt><dd id="purpose"></dd></dl>
 <div class="ratio"><span>Loan-to-income ratio</span><strong id="ratio"></strong></div>

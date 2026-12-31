@@ -85,10 +85,19 @@ def predict(data: LoanApplication):
     }
 
 
+class FrontendFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        # Revalidate layout and behavior together, including on 304 responses.
+        if path in (".", "", "index.html") or path.endswith((".css", ".js")):
+            response.headers["Cache-Control"] = "no-cache, must-revalidate"
+        return response
+
+
 # Serve the frontend AFTER defining API routes.
 # This allows /predict to be handled by FastAPI first.
 app.mount(
     "/",
-    StaticFiles(directory=FRONTEND_DIR, html=True),
+    FrontendFiles(directory=FRONTEND_DIR, html=True),
     name="frontend"
 )
