@@ -1,15 +1,3 @@
-
-const API_URL = "/predict";
-
-const form = document.getElementById("loan-form");
-const analyzeBtn = document.getElementById("analyze-btn");
-const formError = document.getElementById("form-error");
-const resultEmpty = document.getElementById("result-empty");
-const resultContent = document.getElementById("result-content");
-const apiError = document.getElementById("api-error");
-
-const lastRequest = { payload: null };
-
 const samples = {
   low: {
     person_age: 30,
@@ -20,7 +8,6 @@ const samples = {
     loan_grade: "A",
     loan_amnt: 5000,
     loan_int_rate: 7.5,
-    loan_percent_income: 0.05,
     cb_person_default_on_file: "N",
     cb_person_cred_hist_length: 8
   },
@@ -34,7 +21,6 @@ const samples = {
     loan_grade: "C",
     loan_amnt: 12000,
     loan_int_rate: 13.5,
-    loan_percent_income: 0.2182,
     cb_person_default_on_file: "N",
     cb_person_cred_hist_length: 4
   },
@@ -48,265 +34,169 @@ const samples = {
     loan_grade: "G",
     loan_amnt: 10000,
     loan_int_rate: 19.5,
-    loan_percent_income: 0.4,
     cb_person_default_on_file: "Y",
     cb_person_cred_hist_length: 3
   }
 };
 
+const $ = selector => document.querySelector(selector);
+const form = $('#loan-form');
+const fields = form.elements;
+const steps = [...document.querySelectorAll('[data-step]')];
+const pages = [...form.querySelectorAll('fieldset')];
+const pct = n => n.toLocaleString('en-IN', {maximumFractionDigits: 2}) + '%';
+const money = n => n > 0 ? '₹' + n.toLocaleString('en-IN',{maximumFractionDigits:2}) : '—';
+const selected = el => el.selectedOptions[0].textContent;
+let page = 0;
+let pending;
 
-// Populate sample values
-function setFormValues(values) {
-  Object.entries(values).forEach(([name, value]) => {
-    const field = form.elements.namedItem(name);
-
-    if (field) {
-      field.value = value;
-    }
-  });
+function update() {
+  const amount = fields.loan_amnt.valueAsNumber;
+  const income = fields.person_income.valueAsNumber;
+  const rate = fields.loan_int_rate.valueAsNumber;
+  const ratio = amount > 0 && income > 0 ? amount / income : NaN;
+  $('#total').textContent = money(amount);
+  $('#income').textContent = money(income);
+  $('#rate').textContent = rate > 0 && rate <= 100 ? pct(rate) : '—';
+  $('#purpose').textContent = selected(fields.loan_intent);
+  $('#ratio').textContent = !Number.isFinite(ratio) ? '—' : ratio < .0001 ? '<0.01%' : pct(ratio * 100);
+  $('.track div').style.width = (Number.isFinite(ratio) ? Math.min(100,ratio*100) : 0) + '%';
+  $('#review').textContent = 'Age ' + fields.person_age.value + ' · ' + selected(fields.person_home_ownership) +
+    ' · ' + fields.person_emp_length.value + ' years employed · Grade ' + fields.loan_grade.value;
+  return ratio;
 }
 
+function cancel() {
+  pending?.abort();
+  pending = null;
+  $('#next').disabled = false;
+  $('#next').textContent = page === 2 ? 'Assess risk' : 'Continue';
+  $('#error').textContent = '';
+  $('#result').hidden = true;
+  form.hidden = false;
+}
 
-document.querySelectorAll("[data-sample]").forEach(button => {
-  button.addEventListener("click", () => {
-    setFormValues(samples[button.dataset.sample]);
-
-    formError.textContent = "";
-    button.blur();
+function show(index, focus = true) {
+  page = index;
+  cancel();
+  pages.forEach((node,i) => {
+    node.hidden = i !== page;
+    steps[i].setAttribute('aria-current', i === page ? 'step' : 'false');
+    steps[i].classList.toggle('done', i < page);
+    steps[i].firstElementChild.textContent = i < page ? '✓' : i+1;
   });
+  $('#back').hidden = page === 0;
+  $('#reset').hidden = page !== 0;
+  update();
+  if (focus) {
+    pages[index].querySelector('input').focus({preventScroll:true});
+    if ($('.application').getBoundingClientRect().top < 0 || innerWidth < 780)
+      $('.application').scrollIntoView({block:'start'});
+  }
+}
+
+function validate(until) {
+  for (let i=0; i<until; ++i) {
+    for (const el of pages[i].querySelectorAll('input')) {
+      el.setCustomValidity('');
+      if (el.validity.valid && ['person_emp_length','cb_person_cred_hist_length'].includes(el.name)
+          && el.valueAsNumber > fields.person_age.valueAsNumber) {
+        el.setCustomValidity('Years cannot exceed the borrower’s age.');
+      }
+      if (!el.validity.valid) {
+        if (page !== i || form.hidden) show(i);
+        el.reportValidity();
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function load(profile) {
+  for (const [key,value] of Object.entries(profile)) fields[key].value = value;
+  for (const input of form.querySelectorAll('input')) input.setCustomValidity('');
+  show(0);
+}
+steps.forEach((btn,i) => btn.onclick = () => {
+  if (i <= page || validate(i)) show(i);
 });
+$('#back').onclick = () => show(page-1);
+$('#edit').onclick = () => show(0);
+$('#reset').onclick = $('#restart').onclick = () => load(samples.low);
+form.oninput = event => {
+  if (event.target.setCustomValidity) event.target.setCustomValidity('');
+  cancel();
+  update();
+};
 
-
-// Automatically calculate loan-to-income ratio
-const incomeInput = form.elements.person_income;
-const amountInput = form.elements.loan_amnt;
-const ratioInput = document.getElementById("loan-percent-income");
-
-function updateRatio() {
-  const income = Number(incomeInput.value);
-  const amount = Number(amountInput.value);
-
-  if (income > 0 && amount > 0) {
-    ratioInput.value = (amount / income).toFixed(4);
-  }
+function display(data) {
+  const {default_probability:p, threshold:t, default_prediction:label} = data;
+  if (![p,t].every(v=>Number.isFinite(v) && v>=0 && v<=1) || ![0,1].includes(label))
+    throw new Error('Unexpected prediction response.');
+  $('#classification').textContent = label ? 'Higher default risk' : 'Lower default risk';
+  $('#probability').textContent = pct(p*100);
+  $('#threshold').textContent = 'Model threshold ' + pct(t*100);
+  $('.gauge i').style.width = p*100 + '%';
+  $('.gauge b').style.left = t*100 + '%';
+  $('#result').classList.toggle('higher', Boolean(label));
+  $('#meaning').textContent = 'The estimate is ' + (label ? 'at or above' : 'below') +
+    ' the model threshold. This is a simulation, not a loan approval or rejection.';
+  form.hidden = true;
+  $('#result').hidden = false;
+  $('#result').focus();
 }
 
-incomeInput.addEventListener("input", updateRatio);
-amountInput.addEventListener("input", updateRatio);
-
-
-// Toggle result sections
-function showOnly(view) {
-  resultEmpty.classList.toggle("hidden", view !== "empty");
-  resultContent.classList.toggle("hidden", view !== "result");
-  apiError.classList.toggle("hidden", view !== "error");
-}
-
-
-// Loading state
-function setLoading(loading) {
-  analyzeBtn.disabled = loading;
-  analyzeBtn.classList.toggle("loading", loading);
-
-  analyzeBtn.querySelector(".btn-label").textContent =
-    loading ? "Analyzing application..." : "Analyze application";
-}
-
-
-// Format probability
-function formatPercent(value) {
-  return `${(value * 100).toFixed(2)}%`;
-}
-
-
-// Display prediction
-function displayResult(data) {
-  const probability = Number(data.default_probability);
-  const threshold = Number(data.threshold);
-  const prediction = Number(data.default_prediction);
-
-  if (
-    !Number.isFinite(probability) ||
-    !Number.isFinite(threshold) ||
-    ![0, 1].includes(prediction)
-  ) {
-    throw new Error(
-      "The API returned an unexpected response. Check the FastAPI response fields."
-    );
-  }
-
-  const isHigh = prediction === 1;
-
-  const color = isHigh ? "#ff858d" : "#65dfb0";
-
-  const gauge = document.getElementById("risk-gauge");
-
-  gauge.style.setProperty("--gauge-color", color);
-
-  gauge.style.setProperty(
-    "--progress",
-    `${Math.max(0, Math.min(1, probability)) * 360}deg`
-  );
-
-  document.getElementById("probability-value").textContent =
-    formatPercent(probability);
-
-  document.getElementById("risk-status")
-    .classList.toggle("high", isHigh);
-
-  document.getElementById("risk-status-text").textContent =
-    isHigh ? "HIGH RISK" : "LOW RISK";
-
-  document.getElementById("result-description").textContent = isHigh
-    ? "The estimated probability is at or above the model's decision threshold. This application is classified as higher default risk by the model."
-    : "The estimated probability is below the model's decision threshold. This application is classified as lower default risk by the model.";
-
-  document.getElementById("prediction-value").textContent =
-    isHigh ? "1 · High Risk" : "0 · Low Risk";
-
-  document.getElementById("threshold-value").textContent =
-    formatPercent(threshold);
-
-  document.getElementById("threshold-marker").style.left =
-    `${Math.max(0, Math.min(1, threshold)) * 100}%`;
-
-  document.getElementById("probability-marker").style.left =
-    `${Math.max(0, Math.min(1, probability)) * 100}%`;
-
-  showOnly("result");
-}
-
-
-// Call deployed FastAPI backend
-async function submitPrediction(payload) {
-  setLoading(true);
-  formError.textContent = "";
-
-  try {
-    const response = await fetch(API_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(payload)
-    });
-
-    let data;
-
-    try {
-      data = await response.json();
-    } catch {
-      throw new Error(
-        `The API returned an unreadable response (HTTP ${response.status}).`
-      );
-    }
-
-    if (!response.ok) {
-      const detail =
-        typeof data.detail === "string"
-          ? data.detail
-          : JSON.stringify(data.detail || data);
-
-      throw new Error(
-        detail || `Request failed with HTTP ${response.status}.`
-      );
-    }
-
-    displayResult(data);
-
-  } catch (error) {
-    document.getElementById("api-error-message").textContent =
-      error.message.includes("Failed to fetch")
-        ? "Unable to connect to the prediction service. Please try again."
-        : error.message;
-
-    showOnly("error");
-
-    console.error("Prediction error:", error);
-
-  } finally {
-    setLoading(false);
-  }
-}
-
-
-// Form submission
-form.addEventListener("submit", event => {
+form.onsubmit = async event => {
   event.preventDefault();
-
-  formError.textContent = "";
-
-  if (!form.reportValidity()) {
+  if (pending || !validate(page+1)) return;
+  if (page<2) return show(page+1);
+  const payload = Object.fromEntries(new FormData(form));
+  for (const el of form.querySelectorAll('input')) payload[el.name] = el.valueAsNumber;
+  payload.loan_percent_income = update();
+  if (!(payload.loan_percent_income>0 && Number.isFinite(payload.loan_percent_income))) {
+    $('#error').textContent = 'Please check the loan amount and income.';
     return;
   }
-
-  const fd = new FormData(form);
-
-  const payload = {
-    person_age: Number(fd.get("person_age")),
-    person_income: Number(fd.get("person_income")),
-    person_home_ownership: fd.get("person_home_ownership"),
-    person_emp_length: Number(fd.get("person_emp_length")),
-    loan_intent: fd.get("loan_intent"),
-    loan_grade: fd.get("loan_grade"),
-    loan_amnt: Number(fd.get("loan_amnt")),
-    loan_int_rate: Number(fd.get("loan_int_rate")),
-    loan_percent_income: Number(fd.get("loan_percent_income")),
-    cb_person_default_on_file: fd.get("cb_person_default_on_file"),
-    cb_person_cred_hist_length: Number(
-      fd.get("cb_person_cred_hist_length")
-    )
-  };
-
-
-  // Validate numeric values
-  for (const [key, value] of Object.entries(payload)) {
-    if (
-      typeof value === "number" &&
-      !Number.isFinite(value)
-    ) {
-      formError.textContent =
-        `Please enter a valid number for ${key.replaceAll("_", " ")}.`;
-
-      return;
+  const request = pending = new AbortController();
+  const timer = setTimeout(()=>request.abort(),90000);
+  $('#next').disabled = true;
+  $('#next').textContent = 'Assessing…';
+  $('#error').textContent = '';
+  try {
+    const response = await fetch('/predict', {
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload),signal:request.signal
+    });
+    if (!response.ok) throw new Error(String(response.status));
+    const result = await response.json();
+    if (pending === request) display(result);
+  } catch (error) {
+    if (pending === request) $('#error').textContent = error.message === '422'
+      ? 'Check the submitted values and try again.'
+      : 'Could not reach the prediction service. Your entries are still here. Please try again.';
+  } finally {
+    clearTimeout(timer);
+    if (pending === request) {
+      pending = null;
+      $('#next').disabled = false;
+      $('#next').textContent = $('#error').textContent ? 'Try again' : 'Assess risk';
     }
   }
+};
 
-
-  if (payload.loan_percent_income <= 0) {
-    formError.textContent =
-      "Loan / income ratio must be greater than zero.";
-
-    return;
-  }
-
-
-  lastRequest.payload = payload;
-
-  submitPrediction(payload);
-});
-
-
-// Reset button
-document.getElementById("reset-btn").addEventListener("click", () => {
-  showOnly("empty");
-
-  form.scrollIntoView({
-    behavior: "smooth",
-    block: "start"
-  });
-});
-
-
-// Retry button
-document.getElementById("retry-btn").addEventListener("click", () => {
-  if (lastRequest.payload) {
-    submitPrediction(lastRequest.payload);
-  } else {
-    showOnly("empty");
-  }
-});
-
-
-// Initialize ratio
-updateRatio();
+const dialog = $('dialog');
+for (const btn of document.querySelectorAll('[data-open]')) btn.onclick = () => {
+  const id = btn.dataset.open;
+  $('#dialogtitle').textContent = btn.textContent;
+  for (const part of ['guide','faq','samples'])
+    $('#'+part).hidden = id !== part && !(id==='help' && part!=='samples');
+  dialog.showModal();
+  dialog.scrollTop = 0;
+};
+$('#close').onclick = () => dialog.close();
+for (const btn of document.querySelectorAll('[data-sample]')) btn.onclick = () => {
+  dialog.close();
+  load(samples[btn.dataset.sample]);
+};
+show(0,false);
